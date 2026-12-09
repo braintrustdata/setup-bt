@@ -1,0 +1,169 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The agents reach their models through the Braintrust gateway, so the only secret
+# CI needs is BRAINTRUST_API_KEY. The key's org needs Anthropic and OpenAI providers.
+env:
+  GATEWAY_URL: https://gateway.braintrust.dev
+  # Test traces go here: https://www.braintrust.dev/app/Braintrust%20CI/p/setup-bt-ci
+  BRAINTRUST_ORG_NAME: Braintrust CI
+  SETUP_BT_TEST_PROJECT: setup-bt-ci
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: shellcheck
+        run: shellcheck -x --severity=warning scripts/*.sh test/*.sh wrappers/trace-common.sh wrappers/bt-claude wrappers/codex
+      - name: checksums.json is canonical
+        # setup-bt.sh parses this layout with awk, so it must stay in jq's canonical form.
+        run: diff -u <(jq --indent 2 -S . checksums.json) checksums.json
+
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./
+        id: bt
+      - name: bt is on PATH and matches the outputs
+        shell: bash
+        env:
+          BT_PATH: ${{ steps.bt.outputs.bt-path }}
+          BT_VERSION: ${{ steps.bt.outputs.version }}
+        run: |
+          set -euo pipefail
+          bt --version
+          [[ "$(bt --version)" == "bt $BT_VERSION" ]]
+          [[ "$("$BT_PATH" --version)" == "bt $BT_VERSION" ]]
+      - name: install tests
+        if: runner.os != 'Windows'
+        run: bash test/run-tests.sh
+
+  install-musl:
+    runs-on: ubuntu-latest
+    container: alpine:3
+    steps:
+      - run: apk add --no-cache bash curl tar
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./
+        id: bt
+      - shell: bash
+        run: bt --version
+
+  # Real bt, real agents, real traces read back from Braintrust. Needs a secret, so it
+  # does not run for pull requests from forks.
+  e2e:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Install agents
+        run: npm install -g @anthropic-ai/claude-code @openai/codex
+      - name: Route Codex through the gateway
+        run: |
+          mkdir -p ~/.codex
+          cat >~/.codex/config.toml <<EOF
+          model_provider = "braintrust"
+
+          [model_providers.braintrust]
+          name = "Braintrust gateway"
+          base_url = "$GATEWAY_URL/v1"
+          env_key = "BRAINTRUST_API_KEY"
+          wire_api = "responses"
+          EOF
+      - name: e2e tests
+        env:
+          BRAINTRUST_API_KEY: ${{ secrets.BRAINTRUST_API_KEY }}
+          # Claude Code sends ANTHROPIC_API_KEY to ANTHROPIC_BASE_URL.
+          ANTHROPIC_BASE_URL: ${{ env.GATEWAY_URL }}
+          ANTHROPIC_API_KEY: ${{ secrets.BRAINTRUST_API_KEY }}
+        run: bash test/e2e.sh
+
+  # The integrations from the README, on a real runner.
+  claude-code-action:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # claude-code-action skips installing Claude Code when
+      # path_to_claude_code_executable is set, so install it first.
+      - name: Install Claude Code
+        run: |
+          curl -fsSL https://claude.ai/install.sh | bash
+          echo "$HOME/.local/bin" >>"$GITHUB_PATH"
+      - uses: ./
+        id: bt
+        with:
+          trace: claude
+          project: ${{ env.SETUP_BT_TEST_PROJECT }}
+          tags: setup-bt-ci,claude-code-action
+          metadata: '{"setup_bt_run": "${{ github.run_id }}-${{ github.run_attempt }}", "setup_bt_case": "claude-code-action"}'
+      - uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
+        env:
+          BRAINTRUST_API_KEY: ${{ secrets.BRAINTRUST_API_KEY }}
+          ANTHROPIC_BASE_URL: ${{ env.GATEWAY_URL }}
+        with:
+          # The Braintrust key, sent to the gateway through ANTHROPIC_BASE_URL.
+          anthropic_api_key: ${{ secrets.BRAINTRUST_API_KEY }}
+          path_to_claude_code_executable: ${{ steps.bt.outputs.claude-executable }}
+          prompt: "Reply with exactly: ok"
+          claude_args: --max-turns 1
+      - name: Trace reached Braintrust
+        env:
+          BRAINTRUST_API_KEY: ${{ secrets.BRAINTRUST_API_KEY }}
+          RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: bash test/wait-for-trace.sh "$SETUP_BT_TEST_PROJECT" "$RUN" claude-code-action
+
+  codex-action:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # setup-bt must run after any step that adds the agent's directory to PATH,
+      # because later GITHUB_PATH entries take precedence over the shim.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: ./
+        with:
+          trace: codex
+          project: ${{ env.SETUP_BT_TEST_PROJECT }}
+          tags: setup-bt-ci,codex-action
+          metadata: '{"setup_bt_run": "${{ github.run_id }}-${{ github.run_attempt }}", "setup_bt_case": "codex-action"}'
+      - uses: openai/codex-action@7c536bb5d85a1862fb9196883f1e73ac7f857114 # v1.15
+        env:
+          BRAINTRUST_API_KEY: ${{ secrets.BRAINTRUST_API_KEY }}
+        with:
+          # codex-action's proxy forwards to the gateway with the Braintrust key.
+          openai-api-key: ${{ secrets.BRAINTRUST_API_KEY }}
+          responses-api-endpoint: ${{ env.GATEWAY_URL }}/v1/responses
+          prompt: "Reply with exactly: ok"
+      - name: Trace reached Braintrust
+        env:
+          BRAINTRUST_API_KEY: ${{ secrets.BRAINTRUST_API_KEY }}
+          RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: bash test/wait-for-trace.sh "$SETUP_BT_TEST_PROJECT" "$RUN" codex-action

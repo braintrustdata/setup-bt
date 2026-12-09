@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# setup-bt-trace-wrapper: runs Claude Code under `bt trace run claude`.
+# Pass this file to claude-code-action's path_to_claude_code_executable input.
+set -euo pipefail
+self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+SETUP_BT_ROOT="$(dirname "$self_dir")"
+# shellcheck source=trace-common.sh
+source "$SETUP_BT_ROOT/lib/trace-common.sh"
+setup_bt_run_traced claude CLAUDE_BIN "$self_dir" "$@"
