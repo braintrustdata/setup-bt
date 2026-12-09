@@ -45,7 +45,7 @@ jobs:
       - run: npm ci
       - uses: braintrustdata/setup-bt@<sha> # v1
       - name: Check eval discovery
-        run: bt eval --list evals/
+        run: bt eval --list --no-send-logs --no-input evals/
       - name: Run evals and report scores
         uses: braintrustdata/eval-action@e380ca2c4ac3a2226bd08789847d222ce53d7807 # v3.0.0
         with:

@@ -142,7 +142,7 @@ jobs:
       - name: Check eval discovery
         working-directory: test/evals
         shell: bash
-        run: bt eval --list smoke.eval.ts | grep -F "$SETUP_BT_TEST_EXPERIMENT"
+        run: bt eval --list --no-send-logs --no-input smoke.eval.ts | grep -F "$SETUP_BT_TEST_EXPERIMENT"
       - name: Run evals and report scores
         uses: braintrustdata/eval-action@e380ca2c4ac3a2226bd08789847d222ce53d7807 # v3.0.0
         with:
