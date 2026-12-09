@@ -116,10 +116,11 @@ jobs:
 
   # The integrations from the README, on a real runner.
   claude-code-action:
-    # Secrets aren't available to fork or Dependabot PRs.
+    # Claude Code Action rejects push events. Fork and Dependabot PRs lack secrets.
     if: >-
-      github.event_name != 'pull_request' ||
-      (github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
        github.event.pull_request.user.login != 'dependabot[bot]')
     runs-on: ubuntu-latest
     steps:
