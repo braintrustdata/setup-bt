@@ -1,0 +1,76 @@
+name: Update bt
+
+# Opens a PR when bt publishes a new stable release. The PR updates the default
+# version and the checksum table after downloading and hashing every archive.
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: bt version to add (defaults to the latest stable release)
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: update-bt
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Find the latest bt release
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          version="${REQUESTED:-$(gh release view -R braintrustdata/bt --json tagName -q .tagName)}"
+          version="${version#v}"
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          if jq -e --arg v "$version" '.versions | has($v)' checksums.json >/dev/null; then
+            echo "bt $version is already in checksums.json"
+            echo "needed=false" >>"$GITHUB_OUTPUT"
+          elif [[ -n "$(gh pr list --head "update-bt-$version" --state all --json number -q '.[0].number')" ]]; then
+            # A closed PR counts too, so a rejected update isn't reopened every hour.
+            echo "A PR for bt $version already exists"
+            echo "needed=false" >>"$GITHUB_OUTPUT"
+          else
+            echo "needed=true" >>"$GITHUB_OUTPUT"
+          fi
+      - name: Update checksums
+        if: steps.latest.outputs.needed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.latest.outputs.version }}
+        run: bash scripts/update-checksums.sh "$VERSION"
+      - name: Open a pull request
+        if: steps.latest.outputs.needed == 'true'
+        env:
+          # A PR opened with GITHUB_TOKEN does not trigger the Test workflow. Set
+          # UPDATE_BT_TOKEN to a GitHub App or fine-grained token so it does.
+          GH_TOKEN: ${{ secrets.UPDATE_BT_TOKEN || github.token }}
+          VERSION: ${{ steps.latest.outputs.version }}
+        run: |
+          set -euo pipefail
+          branch="update-bt-$VERSION"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "Update bt to $VERSION"
+          # --force: if an earlier run pushed this branch but failed to open the PR,
+          # replace that commit instead of getting stuck on a rejected push.
+          git push --force origin "$branch"
+          gh pr create --head "$branch" --title "Update bt to $VERSION" --body "$(cat <<EOF
+          Updates the default bt version to [v$VERSION](https://github.com/braintrustdata/bt/releases/tag/v$VERSION) and adds its checksums.
+
+          Each archive was downloaded and hashed. Each hash also matched the archive's \`.sha256\` file and GitHub's asset digest.
+          EOF
+          )"

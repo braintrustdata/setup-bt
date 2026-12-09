@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# setup-bt-trace-wrapper: a codex shim that runs the real codex under `bt trace run codex`.
+# setup-bt puts this file's directory at the front of PATH.
+set -euo pipefail
+self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+SETUP_BT_ROOT="$(dirname "$self_dir")"
+# shellcheck source=trace-common.sh
+source "$SETUP_BT_ROOT/lib/trace-common.sh"
+setup_bt_run_traced codex CODEX_BIN "$self_dir" "$@"

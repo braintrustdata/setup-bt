@@ -1,0 +1,89 @@
+name: Setup bt
+description: Install a pinned, checksum-verified Braintrust bt CLI and optionally set up coding-agent tracing.
+author: Braintrust
+branding:
+  icon: terminal
+  color: blue
+
+inputs:
+  version:
+    description: >-
+      bt version to install, for example 0.36.0. Defaults to the version pinned by this
+      release of setup-bt. Canary builds are not supported.
+    required: false
+    default: ""
+  version-file:
+    description: >-
+      File to read the bt version from. Supports .tool-versions (a "bt <version>" line)
+      or a file containing only the version. Ignored when version is set.
+    required: false
+    default: ""
+  checksum:
+    description: >-
+      Expected SHA-256 of the release archive for this runner. Required only for
+      versions missing from the checksum table built into this release of setup-bt.
+    required: false
+    default: ""
+  trace:
+    description: >-
+      Coding agent to set up tracing for: claude or codex. Leave empty to only install bt.
+    required: false
+    default: ""
+  project:
+    description: Braintrust project for traces (sets BRAINTRUST_DEFAULT_PROJECT in the wrapper).
+    required: false
+    default: ""
+  root-name:
+    description: >-
+      Root span name (sets BRAINTRUST_ROOT_SPAN_NAME in the wrapper). bt releases up to
+      and including 0.36.0 ignore it.
+    required: false
+    default: ""
+  tags:
+    description: Tags for each root span, separated by commas or newlines.
+    required: false
+    default: ""
+  metadata:
+    description: JSON object merged into root span metadata.
+    required: false
+    default: ""
+  parent:
+    description: >-
+      A Braintrust SDK span.export() value. Agent traces nest under that span.
+    required: false
+    default: ""
+
+outputs:
+  bt-path:
+    description: Absolute path to the installed bt executable.
+    value: ${{ steps.setup.outputs.bt-path }}
+  version:
+    description: The bt version that was installed.
+    value: ${{ steps.setup.outputs.version }}
+  claude-executable:
+    description: >-
+      With trace: claude, a wrapper to pass to claude-code-action's
+      path_to_claude_code_executable input.
+    value: ${{ steps.setup.outputs.claude-executable }}
+  codex-shim:
+    description: "With trace: codex, the codex shim that was put at the front of PATH."
+    value: ${{ steps.setup.outputs.codex-shim }}
+
+runs:
+  using: composite
+  steps:
+    - id: setup
+      shell: bash
+      env:
+        # Inputs are passed as env vars and never interpolated into script text.
+        SETUP_BT_ACTION_PATH: ${{ github.action_path }}
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_VERSION_FILE: ${{ inputs.version-file }}
+        INPUT_CHECKSUM: ${{ inputs.checksum }}
+        INPUT_TRACE: ${{ inputs.trace }}
+        INPUT_PROJECT: ${{ inputs.project }}
+        INPUT_ROOT_NAME: ${{ inputs.root-name }}
+        INPUT_TAGS: ${{ inputs.tags }}
+        INPUT_METADATA: ${{ inputs.metadata }}
+        INPUT_PARENT: ${{ inputs.parent }}
+      run: bash "$SETUP_BT_ACTION_PATH/scripts/setup-bt.sh"
