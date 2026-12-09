@@ -118,10 +118,12 @@ resolve_target() {
 }
 
 sha256_of() {
+  # Read from stdin: given a path containing backslashes (Windows), GNU sha256sum
+  # prefixes its output with "\".
   if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum "$1" | awk '{ print $1 }'
+    sha256sum <"$1" | awk '{ print $1 }'
   elif command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 "$1" | awk '{ print $1 }'
+    shasum -a 256 <"$1" | awk '{ print $1 }'
   else
     fail "neither sha256sum nor shasum is available"
   fi

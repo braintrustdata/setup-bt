@@ -129,6 +129,9 @@ jobs:
         with:
           # The Braintrust key, sent to the gateway through ANTHROPIC_BASE_URL.
           anthropic_api_key: ${{ secrets.BRAINTRUST_API_KEY }}
+          # Use the job's token instead of exchanging OIDC for a Claude GitHub App token,
+          # so the job doesn't depend on the App being installed.
+          github_token: ${{ github.token }}
           path_to_claude_code_executable: ${{ steps.bt.outputs.claude-executable }}
           prompt: "Reply with exactly: ok"
           claude_args: --max-turns 1
@@ -167,3 +170,17 @@ jobs:
           BRAINTRUST_API_KEY: ${{ secrets.BRAINTRUST_API_KEY }}
           RUN: ${{ github.run_id }}-${{ github.run_attempt }}
         run: bash test/wait-for-trace.sh "$SETUP_BT_TEST_PROJECT" "$RUN" codex-action
+
+  # The one check to mark as required in branch protection. It fails if any job
+  # failed or was cancelled. Jobs skipped for fork PRs count as passing.
+  checks-passed:
+    if: always()
+    needs: [lint, install, install-musl, e2e, claude-code-action, codex-action]
+    runs-on: ubuntu-latest
+    steps:
+      - name: All jobs passed
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "$RESULTS"
+          jq -e 'all(. == "success" or . == "skipped")' <<<"$RESULTS"

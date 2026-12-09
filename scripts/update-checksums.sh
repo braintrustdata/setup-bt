@@ -34,7 +34,7 @@ for target in "${targets[@]}"; do
   case "$target" in *windows*) name="bt-$target.zip" ;; *) name="bt-$target.tar.gz" ;; esac
   url="https://github.com/braintrustdata/bt/releases/download/v$version/$name"
   curl -fsSL --retry 3 -o "$tmp/$name" "$url"
-  actual="$(sha256sum "$tmp/$name" 2>/dev/null | awk '{print $1}' || shasum -a 256 "$tmp/$name" | awk '{print $1}')"
+  actual="$(sha256sum <"$tmp/$name" 2>/dev/null | awk '{print $1}' || shasum -a 256 <"$tmp/$name" | awk '{print $1}')"
   published="$(curl -fsSL --retry 3 "$url.sha256" | awk '{print $1}')"
   digest="$(jq -r --arg n "$name" '.assets[] | select(.name == $n) | .digest // ""' "$tmp/release.json")"
   if [[ "$actual" != "$published" ]]; then
