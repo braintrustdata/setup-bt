@@ -136,6 +136,14 @@ else
   bad "codex trace not found"
 fi
 
+# An explicit executable that can't be found is an error, not a silent fallback.
+set +e
+missing="$(cd "$work" && CODEX_BIN=setup-bt-no-such-codex PATH="$codex_path" codex exec hi </dev/null 2>&1)"
+code=$?
+set -e
+[[ "$code" == 127 && "$missing" == *"CODEX_BIN=setup-bt-no-such-codex was not found"* ]] &&
+  pass "fails when CODEX_BIN names a missing executable" || bad "missing CODEX_BIN: $code $missing"
+
 [[ ! -e "$canary" ]] && pass "input values are never executed" || bad "an input value was executed"
 
 if ((failures)); then

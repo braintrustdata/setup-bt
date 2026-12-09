@@ -58,9 +58,15 @@ setup_bt_run_traced() {
 
   real="${!bin_var:-}"
   # A bare name such as CODEX_BIN=codex is resolved on PATH, where it may be this
-  # wrapper. Ignore it if it resolves to a setup-bt wrapper or to nothing.
+  # wrapper. A name that resolves to a setup-bt wrapper falls back to the PATH
+  # search below; a name that resolves to nothing is an error, so a job never
+  # silently runs a different agent than the one it chose.
   if [[ -n "$real" && "$real" != */* ]]; then
-    real="$(command -v -- "$real" || true)"
+    local name="$real"
+    real="$(command -v -- "$name")" || {
+      echo "setup-bt: $bin_var=$name was not found on PATH." >&2
+      exit 127
+    }
   fi
   if [[ -n "$real" ]] && _setup_bt_is_wrapper "$real"; then
     real=""
