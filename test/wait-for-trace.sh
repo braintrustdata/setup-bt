@@ -21,6 +21,13 @@ for _ in $(seq 1 18); do
     echo "found trace for $case: $(jq -c '.data[0] | {name, tags}' <<<"$raw")"
     exit 0
   fi
+  # Retrying can't fix a key that can't see the project. bt reports a project the
+  # key can't access the same way as a missing one.
+  if grep -q -i -E 'requires a project|unauthorized|forbidden|permission|401|403' <<<"$raw"; then
+    echo "bt sql failed for $case; check the key's access to project '$project':" >&2
+    echo "$raw" >&2
+    exit 1
+  fi
   sleep 10
 done
 
