@@ -41,8 +41,8 @@ for target in "${targets[@]}"; do
     echo "$name: downloaded $actual but $name.sha256 says $published" >&2
     exit 1
   fi
-  if [[ -n "$digest" && "$digest" != "sha256:$actual" ]]; then
-    echo "$name: downloaded $actual but GitHub's digest is $digest" >&2
+  if [[ "$digest" != "sha256:$actual" ]]; then
+    echo "$name: downloaded $actual but GitHub's digest is '${digest:-missing}'" >&2
     exit 1
   fi
   echo "$name $actual"

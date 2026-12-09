@@ -12,9 +12,7 @@ on:
         description: bt version to add (defaults to the latest stable release)
         required: false
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 concurrency:
   group: update-bt
@@ -22,6 +20,9 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Find the latest bt release
@@ -38,6 +39,7 @@ jobs:
             echo "bt $version is already in checksums.json"
             echo "needed=false" >>"$GITHUB_OUTPUT"
           elif [[ -n "$(gh pr list --head "update-bt-$version" --state all --json number -q '.[0].number')" ]]; then
+            # A closed PR counts too, so a rejected update isn't reopened every hour.
             echo "A PR for bt $version already exists"
             echo "needed=false" >>"$GITHUB_OUTPUT"
           else
@@ -63,7 +65,9 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$branch"
           git commit -am "Update bt to $VERSION"
-          git push origin "$branch"
+          # --force: if an earlier run pushed this branch but failed to open the PR,
+          # replace that commit instead of getting stuck on a rejected push.
+          git push --force origin "$branch"
           gh pr create --head "$branch" --title "Update bt to $VERSION" --body "$(cat <<EOF
           Updates the default bt version to [v$VERSION](https://github.com/braintrustdata/bt/releases/tag/v$VERSION) and adds its checksums.
 

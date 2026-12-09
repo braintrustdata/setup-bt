@@ -18,10 +18,14 @@ _setup_bt_read() {
 }
 
 _setup_bt_default_env() {
-  # Exports <var> from the settings file unless the step already set it, so per-step
-  # env vars override the action inputs.
+  # Exports <var> from the settings file unless the step set it, so per-step env vars
+  # override the action inputs. A variable set to an empty value clears the setting;
+  # it is unset because bt rejects some empty values (for example an empty tag).
   local var="$1" setting="$2" value
-  [[ -n "${!var:-}" ]] && return 0
+  if [[ -n "${!var+set}" ]]; then
+    [[ -z "${!var}" ]] && unset "$var"
+    return 0
+  fi
   value="$(_setup_bt_read "$setting")"
   [[ -n "$value" ]] && export "$var=$value"
   return 0
@@ -53,6 +57,11 @@ setup_bt_run_traced() {
   shift 3
 
   real="${!bin_var:-}"
+  # A bare name such as CODEX_BIN=codex is resolved on PATH, where it may be this
+  # wrapper. Ignore it if it resolves to a setup-bt wrapper or to nothing.
+  if [[ -n "$real" && "$real" != */* ]]; then
+    real="$(command -v -- "$real" || true)"
+  fi
   if [[ -n "$real" ]] && _setup_bt_is_wrapper "$real"; then
     real=""
   fi
@@ -76,7 +85,11 @@ setup_bt_run_traced() {
   _setup_bt_default_env BRAINTRUST_ADDITIONAL_METADATA metadata
   _setup_bt_default_env BRAINTRUST_ROOT_SPAN_NAME root-name
 
-  parent="${SETUP_BT_PARENT:-$(_setup_bt_read parent)}"
+  if [[ -n "${SETUP_BT_PARENT+set}" ]]; then
+    parent="$SETUP_BT_PARENT"
+  else
+    parent="$(_setup_bt_read parent)"
+  fi
   if [[ -n "$parent" ]]; then
     exec "$SETUP_BT_ROOT/bin/bt" trace run --parent "$parent" "$agent" -- "$@"
   fi

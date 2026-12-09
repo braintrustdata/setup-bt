@@ -73,7 +73,7 @@ wrapper="$(output_of install-claude claude-executable)"
 wrapper_dir="$(dirname "$wrapper")"
 
 # claude-code-action prepends the executable's directory to PATH, so do the same.
-out="$(cd "$work" && PATH="$wrapper_dir:$system_path" "$wrapper" -p "Reply with exactly: ok" --max-turns 1)"
+out="$(cd "$work" && PATH="$wrapper_dir:$system_path" "$wrapper" -p "Reply with exactly: ok" --max-turns 1 </dev/null)"
 [[ "$out" == *ok* ]] && pass "claude wrapper runs real claude" || bad "claude output: $out"
 
 if wait_for_root claude '(.tags | index("setup-bt-e2e")) and (.tags | index($run)) and (.name | startswith("Claude Code"))'; then
@@ -84,11 +84,20 @@ fi
 
 # Per-step env vars override the action inputs.
 (cd "$work" && BRAINTRUST_TAGS="setup-bt-e2e-override" BRAINTRUST_ADDITIONAL_METADATA="$(metadata claude-override)" \
-  PATH="$wrapper_dir:$system_path" "$wrapper" -p "Reply with exactly: ok" --max-turns 1 >/dev/null)
+  PATH="$wrapper_dir:$system_path" "$wrapper" -p "Reply with exactly: ok" --max-turns 1 </dev/null >/dev/null)
 if wait_for_root claude-override '.tags == ["setup-bt-e2e-override"]'; then
   pass "step env vars override inputs"
 else
   bad "override trace not found"
+fi
+
+# An empty env var clears the input instead of falling back to it.
+(cd "$work" && BRAINTRUST_TAGS="" BRAINTRUST_ADDITIONAL_METADATA="$(metadata claude-cleared)" \
+  PATH="$wrapper_dir:$system_path" "$wrapper" -p "Reply with exactly: ok" --max-turns 1 </dev/null >/dev/null)
+if wait_for_root claude-cleared '((.tags // []) | index("setup-bt-e2e") | not)'; then
+  pass "an empty env var clears the input"
+else
+  bad "cleared-tags trace not found, or it still has the input's tags"
 fi
 
 # The wrapper keeps claude's exit code.
@@ -118,8 +127,9 @@ codex_path="$(path_after install-codex install-codex-2)"
 [[ "$(PATH="$codex_path" command -v codex)" == "$(output_of install-codex-2 codex-shim)" ]] &&
   pass "codex shim is first on PATH" || bad "codex on PATH is $(PATH="$codex_path" command -v codex)"
 
-out="$(cd "$work" && PATH="$codex_path" codex exec --skip-git-repo-check "Reply with exactly: ok" </dev/null 2>/dev/null)"
-[[ "$out" == *ok* ]] && pass "codex shim runs real codex" || bad "codex output: $out"
+# CODEX_BIN=codex names the shim itself; the shim must resolve past it, not loop.
+out="$(cd "$work" && CODEX_BIN=codex PATH="$codex_path" codex exec --skip-git-repo-check "Reply with exactly: ok" </dev/null 2>/dev/null)"
+[[ "$out" == *ok* ]] && pass "codex shim runs real codex, with CODEX_BIN=codex" || bad "codex output: $out"
 if wait_for_root codex '(.tags | index($run)) and (.name | startswith("codex"))'; then
   pass "codex trace reached Braintrust"
 else

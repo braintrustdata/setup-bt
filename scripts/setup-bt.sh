@@ -63,7 +63,7 @@ resolve_version() {
     if [[ "$(basename "$file")" == ".tool-versions" ]]; then
       line="$(grep -E '^[[:space:]]*bt[[:space:]]+' "$file" | head -n 1 || true)"
       [[ -n "$line" ]] || fail "no 'bt <version>' line in $file"
-      version="$(awk '{ print $2 }' <<<"$line")"
+      version="$(trim "$(awk '{ print $2 }' <<<"$line")")"
     else
       version="$(trim "$(head -n 1 "$file")")"
     fi

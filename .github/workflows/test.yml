@@ -26,6 +26,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: shellcheck
         run: shellcheck -x --severity=warning scripts/*.sh test/*.sh wrappers/trace-common.sh wrappers/bt-claude wrappers/codex
       - name: checksums.json is canonical
@@ -40,6 +42,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./
         id: bt
       - name: bt is on PATH and matches the outputs
@@ -62,15 +66,20 @@ jobs:
     steps:
       - run: apk add --no-cache bash curl tar
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./
         id: bt
       - shell: bash
         run: bt --version
 
-  # Real bt, real agents, real traces read back from Braintrust. Needs a secret, so it
-  # does not run for pull requests from forks.
+  # Real bt, real agents, real traces read back from Braintrust.
   e2e:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # Secrets aren't available to fork or Dependabot PRs.
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.user.login != 'dependabot[bot]')
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -78,6 +87,8 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -105,10 +116,16 @@ jobs:
 
   # The integrations from the README, on a real runner.
   claude-code-action:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # Secrets aren't available to fork or Dependabot PRs.
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.user.login != 'dependabot[bot]')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # claude-code-action skips installing Claude Code when
       # path_to_claude_code_executable is set, so install it first.
       - name: Install Claude Code
@@ -142,7 +159,7 @@ jobs:
         run: bash test/wait-for-trace.sh "$SETUP_BT_TEST_PROJECT" "$RUN" claude-code-action
 
   # The one check to mark as required in branch protection. It fails if any job
-  # failed or was cancelled. Jobs skipped for fork PRs count as passing.
+  # failed or was cancelled. Jobs skipped for fork and Dependabot PRs count as passing.
   checks-passed:
     if: always()
     needs: [lint, install, install-musl, e2e, claude-code-action]

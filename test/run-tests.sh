@@ -48,6 +48,14 @@ else
   bad "version-file failed: $(cat "$work/version-file/log")"
 fi
 
+printf 'nodejs 22.0.0\r\nbt 0.36.0\r\n' >"$work/crlf.tool-versions"
+mkdir -p "$work/crlf" && mv "$work/crlf.tool-versions" "$work/crlf/.tool-versions"
+if run_action version-file-crlf INPUT_VERSION_FILE="$work/crlf/.tool-versions" && [[ "$(output_of version-file-crlf version)" == 0.36.0 ]]; then
+  pass "reads a .tool-versions file with CRLF line endings"
+else
+  bad "CRLF version-file failed: $(cat "$work/version-file-crlf/log")"
+fi
+
 if ! run_action unknown INPUT_VERSION=0.1.0 && grep -q "not in this setup-bt release's checksum table" "$work/unknown/log"; then
   pass "rejects a version missing from the table without a checksum"
 else

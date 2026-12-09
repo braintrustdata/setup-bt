@@ -21,9 +21,11 @@ for _ in $(seq 1 18); do
     echo "found trace for $case: $(jq -c '.data[0] | {name, tags}' <<<"$raw")"
     exit 0
   fi
-  # Retrying can't fix a key that can't see the project. bt reports a project the
-  # key can't access the same way as a missing one.
-  if grep -q -i -E 'requires a project|unauthorized|forbidden|permission|401|403' <<<"$raw"; then
+  # Retrying can't fix a key that can't see the project, which bt reports the same
+  # way as a missing project. Only bt's error field is checked, so IDs in a
+  # successful response can't look like an auth error.
+  error="$(jq -r '.error.message // empty' 2>/dev/null <<<"$raw" || true)"
+  if grep -q -i -E 'requires a project|unauthorized|forbidden|permission' <<<"$error"; then
     echo "bt sql failed for $case; check the key's access to project '$project':" >&2
     echo "$raw" >&2
     exit 1
