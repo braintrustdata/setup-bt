@@ -116,7 +116,7 @@ jobs:
 
   # The integrations from the README, on a real runner.
   eval-action:
-    # Secrets aren't available to fork or Dependabot PRs.
+    # Fork and Dependabot PRs have a read-only token and cannot post the report.
     if: >-
       github.event_name != 'pull_request' ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
@@ -145,8 +145,11 @@ jobs:
         run: bt eval --list --no-send-logs --no-input smoke.eval.ts | grep -F "$SETUP_BT_TEST_EXPERIMENT"
       - name: Run evals and report scores
         uses: braintrustdata/eval-action@e380ca2c4ac3a2226bd08789847d222ce53d7807 # v3.0.0
+        env:
+          BRAINTRUST_EVAL_LOCAL: 'true'
         with:
-          api_key: ${{ secrets.BRAINTRUST_API_KEY }}
+          # eval-action requires an input even in local mode.
+          api_key: local-eval-smoke-test
           runtime: node
           root: test/evals
           paths: smoke.eval.ts
