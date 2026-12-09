@@ -69,21 +69,24 @@ When `path_to_claude_code_executable` is set, `claude-code-action` doesn't insta
 
 ### Codex
 
-`codex-action` has no input for the executable path, so `setup-bt` puts a `codex` shim at the front of `PATH`. Run `setup-bt` **after** any step that adds the agent's directory to `PATH`, such as `actions/setup-node`. Directories added later take precedence, so the shim would be skipped.
+With `trace: codex`, `setup-bt` puts a `codex` shim at the front of `PATH`, so any later step that runs `codex` is traced. Run `setup-bt` **after** any step that adds Codex's directory to `PATH`, such as `actions/setup-node`. Directories added later take precedence, so the shim would be skipped.
 
 ```yaml
 - uses: actions/setup-node@<sha>
   with: { node-version: 24 }
+- run: npm install -g @openai/codex
 - uses: braintrustdata/setup-bt@<sha> # v1
   with: { trace: codex, project: my-project }
-- uses: openai/codex-action@<sha> # v1
+- run: codex exec "..."
   env:
     BRAINTRUST_API_KEY: ${{ secrets.BRAINTRUST_API_KEY }}
     BRAINTRUST_ORG_NAME: my-org
-  with:
-    openai-api-key: ${{ secrets.OPENAI_API_KEY }}
-    prompt: ...
+    OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
 ```
+
+You can also skip `trace` and run `bt trace run codex -- exec "..."` yourself.
+
+`openai/codex-action` is not supported. It runs its own `actions/setup-node`, which puts Node's directory back in front of the shim, so Codex runs untraced. It has no input for the Codex executable path.
 
 ### Other agents
 

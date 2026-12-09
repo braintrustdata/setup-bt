@@ -141,41 +141,11 @@ jobs:
           RUN: ${{ github.run_id }}-${{ github.run_attempt }}
         run: bash test/wait-for-trace.sh "$SETUP_BT_TEST_PROJECT" "$RUN" claude-code-action
 
-  codex-action:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # setup-bt must run after any step that adds the agent's directory to PATH,
-      # because later GITHUB_PATH entries take precedence over the shim.
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-      - uses: ./
-        with:
-          trace: codex
-          project: ${{ env.SETUP_BT_TEST_PROJECT }}
-          tags: setup-bt-ci,codex-action
-          metadata: '{"setup_bt_run": "${{ github.run_id }}-${{ github.run_attempt }}", "setup_bt_case": "codex-action"}'
-      - uses: openai/codex-action@7c536bb5d85a1862fb9196883f1e73ac7f857114 # v1.15
-        env:
-          BRAINTRUST_API_KEY: ${{ secrets.BRAINTRUST_API_KEY }}
-        with:
-          # codex-action's proxy forwards to the gateway with the Braintrust key.
-          openai-api-key: ${{ secrets.BRAINTRUST_API_KEY }}
-          responses-api-endpoint: ${{ env.GATEWAY_URL }}/v1/responses
-          prompt: "Reply with exactly: ok"
-      - name: Trace reached Braintrust
-        env:
-          BRAINTRUST_API_KEY: ${{ secrets.BRAINTRUST_API_KEY }}
-          RUN: ${{ github.run_id }}-${{ github.run_attempt }}
-        run: bash test/wait-for-trace.sh "$SETUP_BT_TEST_PROJECT" "$RUN" codex-action
-
   # The one check to mark as required in branch protection. It fails if any job
   # failed or was cancelled. Jobs skipped for fork PRs count as passing.
   checks-passed:
     if: always()
-    needs: [lint, install, install-musl, e2e, claude-code-action, codex-action]
+    needs: [lint, install, install-musl, e2e, claude-code-action]
     runs-on: ubuntu-latest
     steps:
       - name: All jobs passed
