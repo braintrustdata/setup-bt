@@ -115,6 +115,57 @@ jobs:
         run: bash test/e2e.sh
 
   # The integrations from the README, on a real runner.
+  eval-action:
+    # Fork and Dependabot PRs have a read-only token and cannot post the report.
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.user.login != 'dependabot[bot]')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      SETUP_BT_TEST_EXPERIMENT: setup-bt-${{ github.run_id }}-${{ github.run_attempt }}-eval-action
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Install eval dependencies
+        working-directory: test/evals
+        run: npm install --no-save --no-package-lock --no-audit --no-fund braintrust@3.21.0 tsx@4.23.15
+      - uses: ./
+        id: bt
+      - name: Run evals and report scores
+        uses: braintrustdata/eval-action@9ee9a57607c164a5158af0aad1659388d0eeaf23 # v3.1.0
+        env:
+          BRAINTRUST_EVAL_LOCAL: 'true'
+        with:
+          bt_path: ${{ steps.bt.outputs.bt-path }}
+          # eval-action requires an input even in local mode.
+          api_key: local-eval-smoke-test
+          runtime: node
+          root: test/evals
+          paths: smoke.eval.ts
+          use_proxy: 'false'
+          terminate_on_failure: 'true'
+      - name: Check pull request score report
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" |
+            jq -e --arg experiment "$SETUP_BT_TEST_EXPERIMENT" '
+              any(.[][] | select(.user.login == "github-actions[bot]") | .body;
+                startswith("## Braintrust eval report\n") and
+                contains($experiment) and contains("ExactMatch | 100%"))'
+
   claude-code-action:
     # Claude Code Action rejects push events. Fork and Dependabot PRs lack secrets.
     if: >-
@@ -163,7 +214,7 @@ jobs:
   # failed or was cancelled. Jobs skipped for fork and Dependabot PRs count as passing.
   checks-passed:
     if: always()
-    needs: [lint, install, install-musl, e2e, claude-code-action]
+    needs: [lint, install, install-musl, e2e, eval-action, claude-code-action]
     runs-on: ubuntu-latest
     steps:
       - name: All jobs passed
