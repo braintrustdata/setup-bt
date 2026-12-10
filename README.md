@@ -16,7 +16,7 @@ The action needs no API key. It doesn't log in and doesn't contact Braintrust.
 
 ## Use with eval-action
 
-Use `setup-bt` to list the evaluators before running them. `eval-action` v3 installs its own `bt` to run the evals and post a score report on the pull request. [Eval Action v3.0.0](https://github.com/braintrustdata/eval-action/releases/tag/v3.0.0)
+Pass the `bt-path` output from `setup-bt` to `eval-action`'s `bt_path` input. `eval-action` uses that checksum-verified executable to run evals and post a score report on the pull request. [Eval Action v3.1.0](https://github.com/braintrustdata/eval-action/releases/tag/v3.1.0)
 
 This example assumes a Node project with a package lockfile, `braintrust` and `tsx` installed by `npm ci`, and eval files in `evals/`. Set `BRAINTRUST_API_KEY` as a repository secret with permission to create experiments in the eval projects. The job skips fork and Dependabot pull requests, which lack access to the secret.
 
@@ -44,11 +44,11 @@ jobs:
           node-version: 24
       - run: npm ci
       - uses: braintrustdata/setup-bt@<sha> # v1
-      - name: Check eval discovery
-        run: bt eval --list --no-send-logs --no-input evals/
+        id: bt
       - name: Run evals and report scores
-        uses: braintrustdata/eval-action@e380ca2c4ac3a2226bd08789847d222ce53d7807 # v3.0.0
+        uses: braintrustdata/eval-action@9ee9a57607c164a5158af0aad1659388d0eeaf23 # v3.1.0
         with:
+          bt_path: ${{ steps.bt.outputs.bt-path }}
           api_key: ${{ secrets.BRAINTRUST_API_KEY }}
           runtime: node
           paths: evals/
@@ -160,7 +160,7 @@ Installation works on Linux x64 (glibc and musl), Linux arm64, macOS x64 and arm
 
 - `test/run-tests.sh` covers installs and input validation. It downloads the real `bt` releases.
 - `test/e2e.sh` runs the real `bt` with real Claude Code and Codex, then reads the traces back from Braintrust. It needs agent credentials, Braintrust auth, `BRAINTRUST_ORG_NAME` and `SETUP_BT_TEST_PROJECT`.
-- The `eval-action` CI job lists a fixture with the installed `bt`, runs it in local mode with `eval-action`, and checks the score report on pull requests.
+- The `eval-action` CI job passes the installed `bt` to `eval-action`, runs a fixture in local mode, and checks the score report on pull requests.
 - `scripts/update-checksums.sh <version>` adds a `bt` release to the table. It downloads every archive and checks each hash against the archive's `.sha256` file and GitHub's asset digest. The `Update bt` workflow runs it hourly and opens a PR.
 
 CI needs one secret, `BRAINTRUST_API_KEY`, for a service account in the Braintrust CI org. Test traces go to [setup-bt-ci](https://www.braintrust.dev/app/Braintrust%20CI/p/setup-bt-ci). Claude Code and Codex reach their models through the [Braintrust gateway](https://docs.braintrust.dev/deploy/gateway.md), so that org needs Anthropic and OpenAI providers configured. Add an `UPDATE_BT_TOKEN` secret so update PRs trigger CI.

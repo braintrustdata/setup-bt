@@ -139,15 +139,13 @@ jobs:
         working-directory: test/evals
         run: npm install --no-save --no-package-lock --no-audit --no-fund braintrust@3.21.0 tsx@4.23.15
       - uses: ./
-      - name: Check eval discovery
-        working-directory: test/evals
-        shell: bash
-        run: bt eval --list --no-send-logs --no-input smoke.eval.ts | grep -F "$SETUP_BT_TEST_EXPERIMENT"
+        id: bt
       - name: Run evals and report scores
-        uses: braintrustdata/eval-action@e380ca2c4ac3a2226bd08789847d222ce53d7807 # v3.0.0
+        uses: braintrustdata/eval-action@9ee9a57607c164a5158af0aad1659388d0eeaf23 # v3.1.0
         env:
           BRAINTRUST_EVAL_LOCAL: 'true'
         with:
+          bt_path: ${{ steps.bt.outputs.bt-path }}
           # eval-action requires an input even in local mode.
           api_key: local-eval-smoke-test
           runtime: node
