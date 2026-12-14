@@ -17,6 +17,7 @@ export BRAINTRUST_ORG_NAME
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 work="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/setup-bt-e2e.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
+[[ "${RUNNER_OS:-}" != Windows ]] || work="$(cygpath -u "$work")"
 run_id="setup-bt-e2e-$(date +%s)-$RANDOM"
 system_path="$PATH"
 failures=0
@@ -43,13 +44,24 @@ run_action() {
   }
 }
 
-output_of() { sed -n "s/^$2=//p" "$work/$1/output"; }
+output_of() {
+  local value
+  value="$(sed -n "s/^$2=//p" "$work/$1/output")"
+  if [[ "${RUNNER_OS:-}" == Windows && "$2" != version ]]; then
+    cygpath -u "$value"
+  else
+    printf '%s\n' "$value"
+  fi
+}
 
 # PATH as a runner builds it: later GITHUB_PATH entries come first.
 path_after() {
   local name prefix=""
   for name in "$@"; do
-    while IFS= read -r line; do prefix="$line:$prefix"; done <"$work/$name/path"
+    while IFS= read -r line; do
+      [[ "${RUNNER_OS:-}" != Windows ]] || line="$(cygpath -u "$line")"
+      prefix="$line:$prefix"
+    done <"$work/$name/path"
   done
   printf '%s%s' "$prefix" "$system_path"
 }
@@ -124,11 +136,13 @@ run_action install-codex INPUT_TRACE=codex INPUT_PROJECT="$SETUP_BT_TEST_PROJECT
 run_action install-codex-2 INPUT_TRACE=codex INPUT_PROJECT="$SETUP_BT_TEST_PROJECT" \
   INPUT_TAGS="setup-bt-e2e,$run_id" INPUT_METADATA="$(metadata codex)"
 codex_path="$(path_after install-codex install-codex-2)"
-[[ "$(PATH="$codex_path" command -v codex)" == "$(output_of install-codex-2 codex-shim)" ]] &&
-  pass "codex shim is first on PATH" || bad "codex on PATH is $(PATH="$codex_path" command -v codex)"
+codex_shim="$(output_of install-codex-2 codex-shim)"
+codex_on_path="$(PATH="$codex_path" command -v codex)"
+[[ "${codex_on_path%.exe}" == "${codex_shim%.exe}" ]] &&
+  pass "codex shim is first on PATH" || bad "codex on PATH is $codex_on_path"
 
 # CODEX_BIN=codex names the shim itself; the shim must resolve past it, not loop.
-out="$(cd "$work" && CODEX_BIN=codex PATH="$codex_path" codex exec --skip-git-repo-check "Reply with exactly: ok" </dev/null 2>/dev/null)"
+out="$(cd "$work" && CODEX_BIN=codex PATH="$codex_path" "$codex_shim" exec --skip-git-repo-check "Reply with exactly: ok" </dev/null)"
 [[ "$out" == *ok* ]] && pass "codex shim runs real codex, with CODEX_BIN=codex" || bad "codex output: $out"
 if wait_for_root codex '(.tags | index($run)) and (.name | startswith("codex"))'; then
   pass "codex trace reached Braintrust"
@@ -138,7 +152,7 @@ fi
 
 # An explicit executable that can't be found is an error, not a silent fallback.
 set +e
-missing="$(cd "$work" && CODEX_BIN=setup-bt-no-such-codex PATH="$codex_path" codex exec hi </dev/null 2>&1)"
+missing="$(cd "$work" && CODEX_BIN=setup-bt-no-such-codex PATH="$codex_path" "$codex_shim" exec hi </dev/null 2>&1)"
 code=$?
 set -e
 [[ "$code" == 127 && "$missing" == *"CODEX_BIN=setup-bt-no-such-codex was not found"* ]] &&

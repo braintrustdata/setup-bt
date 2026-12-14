@@ -87,10 +87,11 @@ Set `BRAINTRUST_API_KEY` and `BRAINTRUST_ORG_NAME` on the agent step. Without th
 
 Configure the Claude GitHub App and grant the workflow `id-token: write` for the authentication shown here. [Claude Code Action setup](https://github.com/anthropics/claude-code-action/blob/main/docs/setup.md)
 
-Install Claude Code before supplying a wrapper through `path_to_claude_code_executable`.
+Install Claude Code before supplying a wrapper through `path_to_claude_code_executable`. On Windows, use `npm install -g @anthropic-ai/claude-code` for the install step below.
 
 ```yaml
 - name: Install Claude Code
+  shell: bash
   run: |
     curl -fsSL https://claude.ai/install.sh | bash
     echo "$HOME/.local/bin" >>"$GITHUB_PATH"
@@ -151,4 +152,4 @@ The wrappers read their settings from data files written by the action. These en
 
 Installation works on Linux x64 (glibc and musl), Linux arm64, macOS x64 and arm64, and Windows x64 and arm64.
 
-The `trace` input is supported on Linux and macOS. On Windows, install `bt` and call `bt trace run` directly.
+On Windows, tracing uses native launchers backed by Git Bash. GitHub-hosted Windows runners include Git Bash and Windows PowerShell. For self-hosted runners, make `bash`, `cygpath`, and `powershell.exe` available to the action.
