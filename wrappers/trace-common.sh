@@ -45,15 +45,21 @@ _setup_bt_find_agent() {
   # setup-bt wrapper (for example from a second setup-bt step in the same job).
   local name="$1" self_dir="$2" dir resolved candidate IFS=:
   local candidates=("$name")
+  local windows=false
   if [[ -f "$SETUP_BT_ROOT/settings/bash" ]]; then
-    candidates=("$name.exe" "$name.cmd" "$name.bat" "$name")
+    windows=true
+    case "$name" in
+      *.[eE][xX][eE] | *.[cC][mM][dD] | *.[bB][aA][tT]) ;;
+      *) candidates=("$name.exe" "$name.cmd" "$name.bat") ;;
+    esac
   fi
   for dir in $PATH; do
     [[ -n "$dir" ]] || continue
     resolved="$(cd "$dir" 2>/dev/null && pwd -P)" || continue
     [[ "$resolved" == "$self_dir" ]] && continue
     for candidate in "${candidates[@]}"; do
-      if [[ -f "$resolved/$candidate" && -x "$resolved/$candidate" ]] && ! _setup_bt_is_wrapper "$resolved/$candidate"; then
+      if [[ -f "$resolved/$candidate" ]] && { $windows || [[ -x "$resolved/$candidate" ]]; } &&
+        ! _setup_bt_is_wrapper "$resolved/$candidate"; then
         printf '%s\n' "$resolved/$candidate"
         return 0
       fi
@@ -112,7 +118,8 @@ setup_bt_run_traced() {
   if $windows; then
     real="$(cygpath -w -- "$real")"
     # Git Bash otherwise rewrites path-like strings in arguments and settings.
-    export MSYS2_ARG_CONV_EXCL='*' MSYS2_ENV_CONV_EXCL="$bin_var;BRAINTRUST_DEFAULT_PROJECT;BRAINTRUST_TAGS;BRAINTRUST_ADDITIONAL_METADATA;BRAINTRUST_ROOT_SPAN_NAME"
+    export MSYS2_ARG_CONV_EXCL='*'
+    export MSYS2_ENV_CONV_EXCL="${MSYS2_ENV_CONV_EXCL:+$MSYS2_ENV_CONV_EXCL;}$bin_var;BRAINTRUST_DEFAULT_PROJECT;BRAINTRUST_TAGS;BRAINTRUST_ADDITIONAL_METADATA;BRAINTRUST_ROOT_SPAN_NAME"
   fi
   export "$bin_var=$real"
 
