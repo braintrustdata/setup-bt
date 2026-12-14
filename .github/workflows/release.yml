@@ -1,0 +1,67 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable release tag (for example, v1.0.0)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Publish release and update major tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$VERSION" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Use a stable release tag such as v1.0.0."
+            exit 1
+          fi
+
+          major="${VERSION%%.*}"
+          version_ref="refs/tags/$VERSION"
+          major_ref="refs/tags/$major"
+          latest="$(git tag --list "$major.*" | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/' | sort -V | tail -n 1)"
+          if [[ -n "$latest" && "$(printf '%s\n' "$latest" "$VERSION" | sort -V | tail -n 1)" != "$VERSION" ]]; then
+            echo "::error::$VERSION is older than $latest."
+            exit 1
+          fi
+
+          # Resume a partial release only when its version tag points to this commit.
+          if git show-ref --verify --quiet "$version_ref"; then
+            if [[ "$(git rev-parse "$version_ref^{commit}")" != "$GITHUB_SHA" ]]; then
+              echo "::error::$VERSION already points to a different commit."
+              exit 1
+            fi
+          else
+            git push origin "$GITHUB_SHA:$version_ref"
+          fi
+
+          if state="$(gh release view "$VERSION" --json isDraft,isPrerelease --jq 'if .isDraft or .isPrerelease then "unpublished" else "stable" end')"; then
+            if [[ "$state" != stable ]]; then
+              echo "::error::$VERSION already has a draft or prerelease."
+              exit 1
+            fi
+          else
+            gh release create "$VERSION" --verify-tag --generate-notes --title "$VERSION"
+          fi
+
+          previous_major="$(git rev-parse --verify "$major_ref" 2>/dev/null || true)"
+          git push --force-with-lease="$major_ref:$previous_major" origin "$GITHUB_SHA:$major_ref"

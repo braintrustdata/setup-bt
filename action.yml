@@ -26,7 +26,8 @@ inputs:
     default: ""
   trace:
     description: >-
-      Coding agent to set up tracing for: claude or codex. Leave empty to only install bt.
+      Coding agent to set up tracing for. Use claude on Linux, macOS, or Windows,
+      or codex on Linux or macOS. Leave empty to only install bt.
     required: false
     default: ""
   project:

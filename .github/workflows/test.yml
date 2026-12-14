@@ -84,7 +84,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -93,8 +93,14 @@ jobs:
         with:
           node-version: 24
       - name: Install agents
+        if: runner.os != 'Windows'
         run: npm install -g @anthropic-ai/claude-code @openai/codex
+      - name: Install Claude Code on Windows
+        if: runner.os == 'Windows'
+        run: npm install -g @anthropic-ai/claude-code
       - name: Route Codex through the gateway
+        if: runner.os != 'Windows'
+        shell: bash
         run: |
           mkdir -p ~/.codex
           cat >~/.codex/config.toml <<EOF
@@ -107,6 +113,7 @@ jobs:
           wire_api = "responses"
           EOF
       - name: e2e tests
+        shell: bash
         env:
           BRAINTRUST_API_KEY: ${{ secrets.BRAINTRUST_API_KEY }}
           # Claude Code sends ANTHROPIC_API_KEY to ANTHROPIC_BASE_URL.
@@ -173,7 +180,11 @@ jobs:
       (github.event_name == 'pull_request' &&
        github.event.pull_request.head.repo.full_name == github.repository &&
        github.event.pull_request.user.login != 'dependabot[bot]')
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -181,9 +192,13 @@ jobs:
       # claude-code-action skips installing Claude Code when
       # path_to_claude_code_executable is set, so install it first.
       - name: Install Claude Code
+        if: runner.os != 'Windows'
         run: |
           curl -fsSL https://claude.ai/install.sh | bash
           echo "$HOME/.local/bin" >>"$GITHUB_PATH"
+      - name: Install Claude Code on Windows
+        if: runner.os == 'Windows'
+        run: npm install -g @anthropic-ai/claude-code
       - uses: ./
         id: bt
         with:
@@ -205,6 +220,7 @@ jobs:
           prompt: "Reply with exactly: ok"
           claude_args: --max-turns 1
       - name: Trace reached Braintrust
+        shell: bash
         env:
           BRAINTRUST_API_KEY: ${{ secrets.BRAINTRUST_API_KEY }}
           RUN: ${{ github.run_id }}-${{ github.run_attempt }}

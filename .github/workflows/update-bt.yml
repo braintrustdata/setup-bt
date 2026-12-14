@@ -54,9 +54,8 @@ jobs:
       - name: Open a pull request
         if: steps.latest.outputs.needed == 'true'
         env:
-          # A PR opened with GITHUB_TOKEN does not trigger the Test workflow. Set
-          # UPDATE_BT_TOKEN to a GitHub App or fine-grained token so it does.
-          GH_TOKEN: ${{ secrets.UPDATE_BT_TOKEN || github.token }}
+          # CI on PRs opened with GITHUB_TOKEN waits for maintainer approval.
+          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.latest.outputs.version }}
         run: |
           set -euo pipefail

@@ -136,7 +136,7 @@ write_setting() {
 }
 
 setup_trace() {
-  local root="$1" agent="$2" settings tags metadata
+  local root="$1" agent="$2" target="$3" settings tags metadata wrapper wrapper_path wrapper_dir bash_path
   settings="$root/settings"
   mkdir -p "$settings" "$root/lib"
   cp "$ACTION_PATH/wrappers/trace-common.sh" "$root/lib/trace-common.sh"
@@ -166,18 +166,35 @@ setup_trace() {
   write_setting "$settings" parent "$(trim "${INPUT_PARENT:-}")"
 
   case "$agent" in
-    claude)
-      mkdir -p "$root/claude"
-      cp "$ACTION_PATH/wrappers/bt-claude" "$root/claude/bt-claude"
-      chmod +x "$root/claude/bt-claude"
-      set_output claude-executable "$root/claude/bt-claude"
-      ;;
+    claude) wrapper=bt-claude ;;
+    codex) wrapper=codex ;;
+  esac
+  wrapper_dir="$root/$agent"
+  mkdir -p "$wrapper_dir"
+  wrapper_path="$wrapper_dir/$wrapper"
+  cp "$ACTION_PATH/wrappers/$wrapper" "$wrapper_path"
+  chmod +x "$wrapper_path"
+
+  if [[ "$target" == *windows* ]]; then
+    command -v cygpath >/dev/null 2>&1 || fail "Windows tracing requires Git Bash"
+    bash_path="$(command -v bash)"
+    write_setting "$settings" bash "$(cygpath -w "${bash_path%.exe}.exe")"
+    # A native launcher lets PowerShell and the Claude Agent SDK invoke the same
+    # Bash wrapper directly, with the argument vector preserved.
+    SETUP_BT_LAUNCHER_SOURCE="$(cygpath -w "$ACTION_PATH/wrappers/windows-launcher.cs")" \
+      SETUP_BT_LAUNCHER_PATH="$(cygpath -w "$wrapper_path.exe")" \
+      powershell.exe -NoProfile -NonInteractive -Command \
+      '$ErrorActionPreference = "Stop"; Add-Type -LiteralPath $env:SETUP_BT_LAUNCHER_SOURCE -OutputAssembly $env:SETUP_BT_LAUNCHER_PATH -OutputType ConsoleApplication' \
+      </dev/null || fail "could not compile the Windows tracing launcher"
+    wrapper_path="$(cygpath -w "$wrapper_path.exe")"
+    wrapper_dir="$(cygpath -w "$wrapper_dir")"
+  fi
+
+  case "$agent" in
+    claude) set_output claude-executable "$wrapper_path" ;;
     codex)
-      mkdir -p "$root/codex"
-      cp "$ACTION_PATH/wrappers/codex" "$root/codex/codex"
-      chmod +x "$root/codex/codex"
-      add_path "$root/codex"
-      set_output codex-shim "$root/codex/codex"
+      add_path "$wrapper_dir"
+      set_output codex-shim "$wrapper_path"
       ;;
   esac
 }
@@ -197,8 +214,8 @@ main() {
     *windows*) ext=zip ;;
     *) ext=tar.gz ;;
   esac
-  if [[ -n "$trace" && "$target" == *windows* ]]; then
-    fail "trace is not supported on Windows yet. Install bt without trace and call 'bt trace run' directly."
+  if [[ "$trace" == codex && "$target" == *windows* ]]; then
+    fail "bt trace run codex hooks currently fail on Windows. Use a Linux or macOS runner for Codex tracing."
   fi
 
   expected="$(lookup_checksum "$version" "$target")"
@@ -263,7 +280,7 @@ main() {
   set_output version "$version"
 
   if [[ -n "$trace" ]]; then
-    setup_trace "$root" "$trace"
+    setup_trace "$root" "$trace" "$target"
   fi
 }
 

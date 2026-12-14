@@ -32,21 +32,38 @@ _setup_bt_default_env() {
 }
 
 _setup_bt_is_wrapper() {
-  head -c 512 "$1" 2>/dev/null | grep -q "$SETUP_BT_MARKER"
+  local file="$1"
+  # The Windows executable sits beside the Bash wrapper it launches.
+  if [[ -f "$SETUP_BT_ROOT/settings/bash" && "$file" == *.[eE][xX][eE] ]]; then
+    file="${file%.*}"
+  fi
+  head -c 512 "$file" 2>/dev/null | grep -q "$SETUP_BT_MARKER"
 }
 
 _setup_bt_find_agent() {
   # Finds the real agent on PATH, skipping this wrapper's directory and any other
   # setup-bt wrapper (for example from a second setup-bt step in the same job).
-  local name="$1" self_dir="$2" dir resolved IFS=:
+  local name="$1" self_dir="$2" dir resolved candidate IFS=:
+  local candidates=("$name")
+  local windows=false
+  if [[ -f "$SETUP_BT_ROOT/settings/bash" ]]; then
+    windows=true
+    case "$name" in
+      *.[eE][xX][eE] | *.[cC][mM][dD] | *.[bB][aA][tT]) ;;
+      *) candidates=("$name.exe" "$name.cmd" "$name.bat") ;;
+    esac
+  fi
   for dir in $PATH; do
     [[ -n "$dir" ]] || continue
     resolved="$(cd "$dir" 2>/dev/null && pwd -P)" || continue
     [[ "$resolved" == "$self_dir" ]] && continue
-    if [[ -f "$resolved/$name" && -x "$resolved/$name" ]] && ! _setup_bt_is_wrapper "$resolved/$name"; then
-      printf '%s\n' "$resolved/$name"
-      return 0
-    fi
+    for candidate in "${candidates[@]}"; do
+      if [[ -f "$resolved/$candidate" ]] && { $windows || [[ -x "$resolved/$candidate" ]]; } &&
+        ! _setup_bt_is_wrapper "$resolved/$candidate"; then
+        printf '%s\n' "$resolved/$candidate"
+        return 0
+      fi
+    done
   done
   return 1
 }
@@ -55,18 +72,32 @@ setup_bt_run_traced() {
   # setup_bt_run_traced <agent> <bin-env-var> <self-dir> [agent args...]
   local agent="$1" bin_var="$2" self_dir="$3" real parent
   shift 3
+  local bt="$SETUP_BT_ROOT/bin/bt"
+  local windows=false
+  if [[ -f "$SETUP_BT_ROOT/settings/bash" ]]; then
+    windows=true
+    bt="$bt.exe"
+  fi
 
   real="${!bin_var:-}"
+  if $windows && [[ -n "$real" ]]; then
+    real="$(cygpath -u -- "$real")"
+  fi
   # A bare name such as CODEX_BIN=codex is resolved on PATH, where it may be this
   # wrapper. A name that resolves to a setup-bt wrapper falls back to the PATH
   # search below; a name that resolves to nothing is an error, so a job never
   # silently runs a different agent than the one it chose.
   if [[ -n "$real" && "$real" != */* ]]; then
     local name="$real"
-    real="$(command -v -- "$name")" || {
+    if $windows; then
+      real="$(_setup_bt_find_agent "$name" "$self_dir")" || real=""
+    else
+      real="$(command -v -- "$name")" || real=""
+    fi
+    if [[ -z "$real" ]]; then
       echo "setup-bt: $bin_var=$name was not found on PATH." >&2
       exit 127
-    }
+    fi
   fi
   if [[ -n "$real" ]] && _setup_bt_is_wrapper "$real"; then
     real=""
@@ -84,6 +115,12 @@ setup_bt_run_traced() {
     exec "$real" "$@"
   fi
   export SETUP_BT_TRACE_ACTIVE=1
+  if $windows; then
+    real="$(cygpath -w -- "$real")"
+    # Git Bash otherwise rewrites path-like strings in arguments and settings.
+    export MSYS2_ARG_CONV_EXCL='*'
+    export MSYS2_ENV_CONV_EXCL="${MSYS2_ENV_CONV_EXCL:+$MSYS2_ENV_CONV_EXCL;}$bin_var;BRAINTRUST_DEFAULT_PROJECT;BRAINTRUST_TAGS;BRAINTRUST_ADDITIONAL_METADATA;BRAINTRUST_ROOT_SPAN_NAME"
+  fi
   export "$bin_var=$real"
 
   _setup_bt_default_env BRAINTRUST_DEFAULT_PROJECT project
@@ -97,7 +134,7 @@ setup_bt_run_traced() {
     parent="$(_setup_bt_read parent)"
   fi
   if [[ -n "$parent" ]]; then
-    exec "$SETUP_BT_ROOT/bin/bt" trace run --parent "$parent" "$agent" -- "$@"
+    exec "$bt" trace run --parent "$parent" "$agent" -- "$@"
   fi
-  exec "$SETUP_BT_ROOT/bin/bt" trace run "$agent" -- "$@"
+  exec "$bt" trace run "$agent" -- "$@"
 }
