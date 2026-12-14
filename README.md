@@ -1,11 +1,11 @@
 # setup-bt
 
-Installs a pinned, checksum-verified [`bt`](https://github.com/braintrustdata/bt) and puts it on `PATH` so it can be leverged in your GitHub Actions. It can also set up coding-agent tracing.
+Installs a pinned, checksum-verified [`bt`](https://github.com/braintrustdata/bt) and adds it to `PATH` in GitHub Actions. It can also set up coding-agent tracing.
 
 To run evals and comment on the PR, use [eval-action](https://github.com/braintrustdata/eval-action), which is designed to work directly with `setup-bt`.
 
 ```yaml
-- uses: braintrustdata/setup-bt@<sha> # v1
+- uses: braintrustdata/setup-bt@v1
 - run: bt eval evals/
   env:
     BRAINTRUST_API_KEY: ${{ secrets.BRAINTRUST_API_KEY }}
@@ -66,7 +66,7 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
-      - uses: braintrustdata/setup-bt@<sha> # v1
+      - uses: braintrustdata/setup-bt@v1
         id: bt
       - name: Run evals and report scores
         uses: braintrustdata/eval-action@9ee9a57607c164a5158af0aad1659388d0eeaf23 # v3.1.0
@@ -85,20 +85,22 @@ Set `BRAINTRUST_API_KEY` and `BRAINTRUST_ORG_NAME` on the agent step. Without th
 
 ### Claude Code
 
-When `path_to_claude_code_executable` is set, `claude-code-action` doesn't install Claude Code. Install it before the agent step:
+Configure the Claude GitHub App and grant the workflow `id-token: write` for the authentication shown here. [Claude Code Action setup](https://github.com/anthropics/claude-code-action/blob/main/docs/setup.md)
+
+Install Claude Code before supplying a wrapper through `path_to_claude_code_executable`.
 
 ```yaml
 - name: Install Claude Code
   run: |
     curl -fsSL https://claude.ai/install.sh | bash
     echo "$HOME/.local/bin" >>"$GITHUB_PATH"
-- uses: braintrustdata/setup-bt@<sha> # v1
+- uses: braintrustdata/setup-bt@v1
   id: bt
   with:
     trace: claude
     project: docs-gap-analysis
     tags: ci
-- uses: anthropics/claude-code-action@<sha> # v1
+- uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
   env:
     BRAINTRUST_API_KEY: ${{ secrets.BRAINTRUST_API_KEY }}
     BRAINTRUST_ORG_NAME: my-org
@@ -112,10 +114,10 @@ When `path_to_claude_code_executable` is set, `claude-code-action` doesn't insta
 With `trace: codex`, `setup-bt` puts a `codex` shim at the front of `PATH`, so any later step that runs `codex` is traced. Run `setup-bt` **after** any step that adds Codex's directory to `PATH`, such as `actions/setup-node`. Directories added later take precedence, so the shim would be skipped.
 
 ```yaml
-- uses: actions/setup-node@<sha>
+- uses: actions/setup-node@v7
   with: { node-version: 24 }
 - run: npm install -g @openai/codex
-- uses: braintrustdata/setup-bt@<sha> # v1
+- uses: braintrustdata/setup-bt@v1
   with: { trace: codex, project: my-project }
 - run: codex exec "..."
   env:
@@ -148,3 +150,5 @@ The wrappers read their settings from data files written by the action. These en
 ## Platforms
 
 Installation works on Linux x64 (glibc and musl), Linux arm64, macOS x64 and arm64, and Windows x64 and arm64.
+
+The `trace` input is supported on Linux and macOS. On Windows, install `bt` and call `bt trace run` directly.
