@@ -21,7 +21,7 @@ The action needs no API key. It doesn't log in and doesn't contact Braintrust.
 | `version` | `bt` version, for example `0.36.0`. Defaults to the version pinned by this release of setup-bt. |
 | `version-file` | File to read the version from: `.tool-versions` (`bt 0.36.0`) or a file containing only the version. |
 | `checksum` | SHA-256 of the archive. Required only for versions missing from the built-in [checksum table](checksums.json). |
-| `trace` | `claude` or `codex`. Sets up tracing for that agent. |
+| `trace` | `claude` on Linux, macOS, or Windows. `codex` on Linux or macOS. |
 | `project` | Braintrust project for traces. |
 | `root-name` | Root span name. `bt` 0.36.0 and earlier ignore it. |
 | `tags` | Root span tags, separated by commas or newlines. |
@@ -152,4 +152,4 @@ The wrappers read their settings from data files written by the action. These en
 
 Installation works on Linux x64 (glibc and musl), Linux arm64, macOS x64 and arm64, and Windows x64 and arm64.
 
-On Windows, tracing uses native launchers backed by Git Bash. GitHub-hosted Windows runners include Git Bash and Windows PowerShell. For self-hosted runners, make `bash`, `cygpath`, and `powershell.exe` available to the action.
+On Windows, the Claude Code wrapper uses a native launcher backed by Git Bash. GitHub-hosted Windows runners include Git Bash and Windows PowerShell. For self-hosted runners, make `bash`, `cygpath`, and `powershell.exe` available to the action. Codex tracing requires Linux or macOS because the hooks from `bt trace run codex` currently fail on Windows.

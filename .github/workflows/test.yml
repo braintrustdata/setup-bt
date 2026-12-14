@@ -93,8 +93,13 @@ jobs:
         with:
           node-version: 24
       - name: Install agents
+        if: runner.os != 'Windows'
         run: npm install -g @anthropic-ai/claude-code @openai/codex
+      - name: Install Claude Code on Windows
+        if: runner.os == 'Windows'
+        run: npm install -g @anthropic-ai/claude-code
       - name: Route Codex through the gateway
+        if: runner.os != 'Windows'
         shell: bash
         run: |
           mkdir -p ~/.codex

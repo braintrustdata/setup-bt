@@ -214,6 +214,10 @@ main() {
     *windows*) ext=zip ;;
     *) ext=tar.gz ;;
   esac
+  if [[ "$trace" == codex && "$target" == *windows* ]]; then
+    fail "bt trace run codex hooks currently fail on Windows. Use a Linux or macOS runner for Codex tracing."
+  fi
+
   expected="$(lookup_checksum "$version" "$target")"
   supplied="$(trim "${INPUT_CHECKSUM:-}" | tr '[:upper:]' '[:lower:]')"
   supplied="${supplied#sha256:}"

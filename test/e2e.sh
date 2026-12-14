@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # End-to-end tracing tests: the real bt installed by setup-bt, real Claude Code and
-# Codex, and real traces read back from Braintrust. No mocks.
+# Codex (Linux and macOS), and real traces read back from Braintrust. No mocks.
 #
 # Requires:
-#   - claude and codex on PATH, each able to authenticate (ANTHROPIC_API_KEY /
-#     OPENAI_API_KEY in CI, or a local login)
+#   - claude on PATH and able to authenticate (ANTHROPIC_API_KEY or a local login)
+#   - on Linux and macOS, codex on PATH and able to authenticate (OPENAI_API_KEY or a local login)
 #   - Braintrust auth: BRAINTRUST_API_KEY, or a saved bt login profile
 #   - BRAINTRUST_ORG_NAME and SETUP_BT_TEST_PROJECT
 # Each agent call is a one-line prompt, so a run costs a few cents.
@@ -25,7 +25,9 @@ failures=0
 pass() { echo "ok   - $1"; }
 bad() { echo "FAIL - $1" >&2; failures=$((failures + 1)); }
 
-for agent in claude codex; do
+agents=(claude)
+[[ "${RUNNER_OS:-}" == Windows ]] || agents+=(codex)
+for agent in "${agents[@]}"; do
   command -v "$agent" >/dev/null || { echo "$agent is not on PATH" >&2; exit 1; }
 done
 
@@ -58,10 +60,7 @@ output_of() {
 path_after() {
   local name prefix=""
   for name in "$@"; do
-    while IFS= read -r line; do
-      [[ "${RUNNER_OS:-}" != Windows ]] || line="$(cygpath -u "$line")"
-      prefix="$line:$prefix"
-    done <"$work/$name/path"
+    while IFS= read -r line; do prefix="$line:$prefix"; done <"$work/$name/path"
   done
   printf '%s%s' "$prefix" "$system_path"
 }
@@ -127,36 +126,43 @@ code=$?
 set -e
 [[ "$code" == 127 && "$missing" == *"could not find 'claude'"* ]] && pass "explains a missing claude" || bad "missing claude: $code $missing"
 
-# --- codex ---------------------------------------------------------------------
-
-run_action install-codex INPUT_TRACE=codex INPUT_PROJECT="$SETUP_BT_TEST_PROJECT" \
-  INPUT_TAGS="setup-bt-e2e,$run_id" INPUT_METADATA="$(metadata codex-first)"
-# A second setup-bt step in the same job: its shim is found first and must skip the
-# other shim rather than recursing.
-run_action install-codex-2 INPUT_TRACE=codex INPUT_PROJECT="$SETUP_BT_TEST_PROJECT" \
-  INPUT_TAGS="setup-bt-e2e,$run_id" INPUT_METADATA="$(metadata codex)"
-codex_path="$(path_after install-codex install-codex-2)"
-codex_shim="$(output_of install-codex-2 codex-shim)"
-codex_on_path="$(PATH="$codex_path" command -v codex)"
-[[ "${codex_on_path%.exe}" == "${codex_shim%.exe}" ]] &&
-  pass "codex shim is first on PATH" || bad "codex on PATH is $codex_on_path"
-
-# CODEX_BIN=codex names the shim itself; the shim must resolve past it, not loop.
-out="$(cd "$work" && CODEX_BIN=codex PATH="$codex_path" "$codex_shim" exec --skip-git-repo-check "Reply with exactly: ok" </dev/null)"
-[[ "$out" == *ok* ]] && pass "codex shim runs real codex, with CODEX_BIN=codex" || bad "codex output: $out"
-if wait_for_root codex '(.tags | index($run)) and (.name | startswith("codex"))'; then
-  pass "codex trace reached Braintrust"
+if [[ "${RUNNER_OS:-}" == Windows ]]; then
+  if run_action install-codex INPUT_TRACE=codex ||
+    ! grep -q 'bt trace run codex hooks currently fail on Windows' "$work/install-codex/log"; then
+    bad "Codex tracing should report its Windows limitation"
+  else
+    pass "explains why Codex tracing is unavailable on Windows"
+  fi
 else
-  bad "codex trace not found"
-fi
+  # --- codex ---------------------------------------------------------------------
 
-# An explicit executable that can't be found is an error, not a silent fallback.
-set +e
-missing="$(cd "$work" && CODEX_BIN=setup-bt-no-such-codex PATH="$codex_path" "$codex_shim" exec hi </dev/null 2>&1)"
-code=$?
-set -e
-[[ "$code" == 127 && "$missing" == *"CODEX_BIN=setup-bt-no-such-codex was not found"* ]] &&
-  pass "fails when CODEX_BIN names a missing executable" || bad "missing CODEX_BIN: $code $missing"
+  run_action install-codex INPUT_TRACE=codex INPUT_PROJECT="$SETUP_BT_TEST_PROJECT" \
+    INPUT_TAGS="setup-bt-e2e,$run_id" INPUT_METADATA="$(metadata codex-first)"
+  # A second setup-bt step in the same job: its shim is found first and must skip the
+  # other shim rather than recursing.
+  run_action install-codex-2 INPUT_TRACE=codex INPUT_PROJECT="$SETUP_BT_TEST_PROJECT" \
+    INPUT_TAGS="setup-bt-e2e,$run_id" INPUT_METADATA="$(metadata codex)"
+  codex_path="$(path_after install-codex install-codex-2)"
+  [[ "$(PATH="$codex_path" command -v codex)" == "$(output_of install-codex-2 codex-shim)" ]] &&
+    pass "codex shim is first on PATH" || bad "codex on PATH is $(PATH="$codex_path" command -v codex)"
+
+  # CODEX_BIN=codex names the shim itself; the shim must resolve past it, not loop.
+  out="$(cd "$work" && CODEX_BIN=codex PATH="$codex_path" codex exec --skip-git-repo-check "Reply with exactly: ok" </dev/null 2>/dev/null)"
+  [[ "$out" == *ok* ]] && pass "codex shim runs real codex, with CODEX_BIN=codex" || bad "codex output: $out"
+  if wait_for_root codex '(.tags | index($run)) and (.name | startswith("codex"))'; then
+    pass "codex trace reached Braintrust"
+  else
+    bad "codex trace not found"
+  fi
+
+  # An explicit executable that can't be found is an error, not a silent fallback.
+  set +e
+  missing="$(cd "$work" && CODEX_BIN=setup-bt-no-such-codex PATH="$codex_path" codex exec hi </dev/null 2>&1)"
+  code=$?
+  set -e
+  [[ "$code" == 127 && "$missing" == *"CODEX_BIN=setup-bt-no-such-codex was not found"* ]] &&
+    pass "fails when CODEX_BIN names a missing executable" || bad "missing CODEX_BIN: $code $missing"
+fi
 
 [[ ! -e "$canary" ]] && pass "input values are never executed" || bad "an input value was executed"
 
