@@ -148,7 +148,7 @@ jobs:
       - uses: ./
         id: bt
       - name: Run evals and report scores
-        uses: braintrustdata/eval-action@9ee9a57607c164a5158af0aad1659388d0eeaf23 # v3.1.0
+        uses: braintrustdata/eval-action@773c1aad0f118c563e656f9fd9b5c5c3bc38e930 # v3.2.0
         env:
           BRAINTRUST_EVAL_LOCAL: 'true'
         with:
